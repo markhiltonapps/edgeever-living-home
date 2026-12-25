@@ -1,0 +1,24 @@
+{
+  "type": "plugin",
+  "id": "com.edgeever-home.living-home",
+  "name": "Living Home",
+  "description": "A home page with a sky that follows your day: recent notes, tasks, notebooks and memories.",
+  "version": "1.0.0",
+  "apiVersion": "2",
+  "settingsUi": "host",
+  "entry": "./main.js",
+  "platforms": ["web", "desktop"],
+  "permissions": ["notes:read", "notes:write", "metadata:read", "resources:read", "resources:write", "ui:panels", "ui:navigation", "ui:notices", "ui:commands", "storage", "network"],
+  "networkHosts": ["api.open-meteo.com", "geocoding-api.open-meteo.com"],
+  "settings": {
+    "fields": [
+      { "key": "your_name", "type": "text", "label": "Your name", "description": "Used in the greeting.", "placeholder": "First and last name" },
+      { "key": "open_at_start", "type": "boolean", "label": "Open Home when EdgeEver starts", "default": true },
+      { "key": "hidden_notebooks", "type": "text", "label": "Keep these notebooks off Home", "description": "Words separated by commas. A notebook is left off Home if its name contains any of them. Its notes stay where they are.", "default": "Password, Medical, Tax, Bank, Credit" },
+      { "key": "memory_notebooks", "type": "text", "label": "Notebooks to use for Memories", "description": "Notebook names separated by commas. Leave empty to use recent pictures from all notebooks shown on Home.", "placeholder": "Recipes, Travel" },
+      { "key": "new_notes_notebook", "type": "text", "label": "Notebook for new notes", "description": "New notes, recordings and scratch pad notes go here.", "default": "Inbox" },
+      { "key": "tasks_note", "type": "text", "label": "Name of your task list note", "description": "Home keeps your tasks as a checklist in this note.", "default": "Home tasks" },
+      { "key": "units", "type": "select", "label": "Temperature", "default": "fahrenheit", "options": [{ "value": "fahrenheit", "label": "Fahrenheit" }, { "value": "celsius", "label": "Celsius" }] }
+    ]
+  }
+}
