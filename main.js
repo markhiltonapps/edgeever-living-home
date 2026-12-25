@@ -54,7 +54,7 @@ const ICONS = `<svg width="0" height="0" style="position:absolute" aria-hidden="
 `;
 const HTML = `<div class="app"><div id="main" class="main"><section class="hero" id="hero" aria-label="Today"><canvas id="sky" aria-hidden="true"></canvas><div class="over"><div><h1 class="hi" id="hi"></h1><p class="clock" id="clock"></p><p class="date" id="date"></p><div class="acts"><button class="btn go" id="new"><svg class="i"><use href="#plus"/></svg>New note</button><button class="btn" id="rec"><svg class="i"><use href="#mic"/></svg><span>Record</span></button></div></div>
 <div class="wx"><div class="who" id="who" hidden><p><strong id="full"></strong><br><span id="counts"></span></p><b id="me" aria-hidden="true"></b></div><button class="link" id="addwx" hidden>Add your weather</button><div class="place" id="place" hidden><form><input id="where" aria-label="Your city" placeholder="Your city" autocomplete="off"><button class="btn go">Find</button></form><ul id="places" aria-live="polite"></ul></div><div id="wx" hidden><div class="now" id="now"><svg class="i" aria-hidden="true"><use id="wi" href="#sun"/></svg><span id="temp"></span></div><p><span id="cond"></span>, <button class="link" id="city" title="Change city"></button></p><ul class="hours" id="hours"></ul><p class="credit"><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather by Open-Meteo</a></p></div></div></div><button class="motion" id="mo" aria-label="Pause motion"><svg class="i"><use href="#pause"/></svg></button></section>
-<div class="body"><div class="today"><section class="p cont"><h2>Continue</h2><button class="lead" id="lead" hidden><h3></h3><p></p></button><p class="quiet" id="none" hidden>Your latest notes will show up here.</p><ul class="rows" id="rows"></ul></section>
+<div class="body"><div class="today"><section class="p cont"><h2>Continue</h2><button class="lead" id="lead" hidden><h3></h3><p></p></button><p class="quiet" id="none" hidden>Loading your notes</p><ul class="rows" id="rows"></ul></section>
 <section class="p tasks"><h2 id="tkh">Tasks</h2><div class="week" id="week"></div><div id="tl"></div><form class="add" id="tadd"><input id="tnew" aria-label="New task" placeholder="Add a task" autocomplete="off"><button>Add</button></form><button class="more" id="tmore" hidden></button></section>
 <section class="p jot"><h2 id="sp">Scratch pad</h2><textarea id="pad" aria-labelledby="sp" placeholder="Jot something down"></textarea><button id="keep">Save as a note</button></section></div>
 <div class="problem" id="problem" role="alert" style="margin-top:18px" hidden><p>Your notes didn't load. Check your connection.</p><button class="btn" id="retry">Try again</button></div>
@@ -82,6 +82,8 @@ function createData(ctx) {
   async function readAll(onFirst) {
     // An emptied setting means "hide nothing", so do not fall back to the default here.
     hidden = words(await ctx.settings.get("hidden_notebooks"));
+    const cached = !S.loadedAt && await restore();
+    if (cached) onFirst?.();
     const { list, blocked } = await notebooks();
     const seen = new Map();
     let offset = 0, total = 0;
@@ -91,11 +93,24 @@ function createData(ctx) {
       total = page.totalCount;
       const first = offset === 0;
       offset = page.nextOffset;
-      if (first && !S.loadedAt) { apply(list, blocked, seen, total); onFirst?.(); }
+      if (first && !S.loadedAt && !cached) { apply(list, blocked, seen, total); onFirst?.(); }
     } while (offset !== null && seen.size < 20000);
-    apply(list, blocked, seen, total);
+    apply(list, blocked, seen, total, true);
     S.loadedAt = Date.now(); S.stale = false;
     await loadTasks();
+    await remember().catch(() => {});
+  }
+  // What Home showed last time, kept on this device, so it can appear at once while notes load.
+  // Saved after hiding, and ignored if the list of hidden notebooks has changed since.
+  async function remember() {
+    const keep = new Map([...S.notes.slice(0, 8), ...yearsAgo()].map((n) => [n.id, { id: n.id, title: n.title, excerpt: oneLine(n.excerpt).slice(0, 200), notebookId: n.notebookId, createdAt: n.createdAt, updatedAt: n.updatedAt }]));
+    await ctx.storage.set("snapshot", { hidden: hidden.join(), total: S.total, bookCount: S.bookCount, notes: [...keep.values()], books: S.books.map(({ id, name, memoCount }) => ({ id, name, memoCount })), tasks: S.tasks, taskNote: S.taskNote });
+  }
+  async function restore() {
+    const c = await ctx.storage.get("snapshot").catch(() => null);
+    if (!c || c.hidden !== hidden.join() || !Array.isArray(c.notes) || !Array.isArray(c.books)) return false;
+    Object.assign(S, { notes: c.notes, books: c.books, total: c.total, bookCount: c.bookCount, tasks: c.tasks || [], taskNote: c.taskNote || null, shown: true });
+    return true;
   }
   async function notebooks() {
     const list = await ctx.notebooks.list();
@@ -104,12 +119,12 @@ function createData(ctx) {
     const blocked = new Set(list.filter((b) => { for (let c = b, i = 0; c && i < 20; c = byId.get(c.parentId), i++) if (isHidden(c.name)) return true; return false; }).map((b) => b.id));
     return { list, blocked };
   }
-  function apply(list, blocked, seen, total) {
-    const visible = [...seen.values()].filter((n) => !blocked.has(n.notebookId)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); // EdgeEver lists pinned notes first
+  function apply(list, blocked, seen, total, complete) {
+    const visible = [...seen.values()].filter((n) => !blocked.has(n.notebookId) && !n.id.startsWith("memo_demo_")).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); // EdgeEver lists pinned notes first; its own sample notes are left out
     const latest = new Map();
     visible.forEach((n) => { if (!latest.has(n.notebookId)) latest.set(n.notebookId, n.updatedAt); });
-    S.all = list; S.blocked = blocked; S.notes = visible; S.total = total;
-    S.books = list.filter((b) => !blocked.has(b.id) && b.memoCount > 0).sort((a, b) => (latest.get(b.id) || "").localeCompare(latest.get(a.id) || "") || a.name.localeCompare(b.name));
+    S.bookCount = list.length; S.notes = visible; S.total = total; S.shown = true;
+    S.books = list.filter((b) => !blocked.has(b.id) && b.memoCount > 0 && (!complete || latest.has(b.id))).sort((a, b) => (latest.get(b.id) || "").localeCompare(latest.get(a.id) || "") || a.name.localeCompare(b.name));
   }
   const load = (onFirst) => (running ??= readAll(onFirst).finally(() => { running = null; }));
 
@@ -336,7 +351,7 @@ $("#hero").onpointermove=e=>{if(!paused)pxT=.5-e.clientX/innerWidth};
     $("#clock").replaceChildren(t, Object.assign(document.createElement("small"), { textContent: ap }));
     $("#hi").textContent = (h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 17 ? "Good afternoon" : "Good evening") + (name ? `, ${name.split(" ")[0]}` : "");
     const date = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-    if ($("#date").textContent !== date) { $("#date").textContent = date; week(); if (S0.loadedAt) ago(); }
+    if ($("#date").textContent !== date) { $("#date").textContent = date; week(); if (S0.shown) ago(); }
   }
   function week() {
     const d = new Date(), s = new Date(d); s.setDate(d.getDate() - d.getDay());
@@ -382,10 +397,10 @@ $("#hero").onpointermove=e=>{if(!paused)pxT=.5-e.clientX/innerWidth};
   const when = (iso) => { const d = new Date(iso), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", d.getFullYear() === n.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", year: "numeric" }); };
   function recent() {
     const list = S0.notes.filter((n) => n.id !== S0.taskNote?.id && (named(n) || oneLine(n.excerpt))).slice(0, 5), lead = $("#lead");
-    lead.hidden = !list.length; $("#none").hidden = !!list.length || !S0.loadedAt;
+    lead.hidden = !list.length; $("#none").hidden = !!list.length; $("#none").textContent = S0.loadedAt ? "Your latest notes will show up here." : "Loading your notes";
     if (list[0]) { lead.children[0].textContent = titleOf(list[0]); lead.children[1].textContent = oneLine(list[0].excerpt); lead.onclick = () => open(list[0].id); }
     $("#rows").replaceChildren(...list.slice(1).map((n) => { const li = document.createElement("li"); li.innerHTML = "<button><b></b><span></span></button>"; const b = li.firstChild; b.children[0].textContent = titleOf(n); b.children[1].textContent = when(n.updatedAt); b.onclick = () => open(n.id); return li; }));
-    $("#counts").textContent = `${plural(S0.total, "note")}, ${plural(S0.all.length, "notebook")}`;
+    $("#counts").textContent = `${plural(S0.total, "note")}, ${plural(S0.bookCount, "notebook")}`;
   }
 
   /* tasks */
@@ -494,7 +509,7 @@ $("#hero").onpointermove=e=>{if(!paused)pxT=.5-e.clientX/innerWidth};
   const settings = async (key) => { if (key === "your_name") await who(); if (key === "units") await showWeather(); if (/notebooks|tasks_note/.test(key)) { S0.memories = null; pics++; M.forEach((f) => f.remove()); M = []; await refresh(); } };
 
   size(); sunrise = 6.5; const start = sceneHour(hourOf(new Date())); want = start; hour = RM ? start : (start + 22.4) % 24;
-  tint(); clock(); week(); recUi(); mui(); setPaused(paused); who().catch(tell); showWeather().catch(tell); if (S0.loadedAt) paint(); refresh();
+  tint(); clock(); week(); recUi(); mui(); setPaused(paused); who().catch(tell); showWeather().catch(tell); if (S0.shown) paint(); else $("#none").hidden = false; refresh();
   ctx.storage.get("paused").then((v) => { if (!dead && typeof v === "boolean" && !RM) { setPaused(v); mui(); } }).catch(() => {});
   frame.f = true; let raf = requestAnimationFrame((n) => { last = n; frame(n); });
   const tick = setInterval(() => { clock(); if (recorder.state === "recording") recUi(); }, 1000), wtick = setInterval(() => { if ($("#place").hidden) showWeather(); }, 15 * 60000);
