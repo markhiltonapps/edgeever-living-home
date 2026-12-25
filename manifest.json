@@ -3,7 +3,7 @@
   "id": "com.edgeever-home.living-home",
   "name": "Living Home",
   "description": "A home page with a sky that follows your day: recent notes, tasks, notebooks and memories.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "apiVersion": "2",
   "settingsUi": "host",
   "entry": "./main.js",

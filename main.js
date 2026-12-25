@@ -69,7 +69,10 @@ const words = (s) => String(s || "").split(",").map((w) => w.trim().toLowerCase(
 const oneLine = (s) => String(s || "").replace(/\s+/g, " ").trim();
 const NO_TITLE = "无标题笔记"; // what EdgeEver stores for a note without a title, in every language
 const named = (n) => { const t = oneLine(n.title); return t === NO_TITLE ? "" : t; };
-const titleOf = (n) => named(n) || oneLine(n.excerpt).slice(0, 60) || "Untitled note";
+// EdgeEver starts the saved text of every diagram with its Chinese type name, in every language, then the drawing code.
+const DIAGRAMS = { "思维导图": "Mind map", "架构图": "Architecture diagram", "流程图": "Flowchart" };
+const preview = (n) => { const t = oneLine(n.excerpt), k = Object.keys(DIAGRAMS).find((x) => t === x || t.startsWith(x + " flowchart ") || t.startsWith(x + " mindmap ") || t.startsWith(x + " graph ")); return k ? DIAGRAMS[k] : t; };
+const titleOf = (n) => named(n) || preview(n).slice(0, 60) || "Untitled note";
 const icon = (id) => `<svg class="i" aria-hidden="true"><use href="#${id}"/></svg>`;
 const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
 const message = (e) => (e instanceof Error ? e.message : String(e));
@@ -400,7 +403,7 @@ $("#hero").onpointermove=e=>{if(!paused)pxT=.5-e.clientX/innerWidth};
   function recent() {
     const list = S0.notes.filter((n) => n.id !== S0.taskNote?.id && (named(n) || oneLine(n.excerpt))).slice(0, 5), lead = $("#lead");
     lead.hidden = !list.length; $("#none").hidden = !!list.length; $("#none").textContent = S0.loadedAt ? "Your latest notes will show up here." : "Loading your notes";
-    if (list[0]) { lead.children[0].textContent = titleOf(list[0]); lead.children[1].textContent = oneLine(list[0].excerpt); lead.onclick = () => open(list[0].id); }
+    if (list[0]) { lead.children[0].textContent = titleOf(list[0]); lead.children[1].textContent = preview(list[0]) === titleOf(list[0]) ? "" : preview(list[0]); lead.onclick = () => open(list[0].id); }
     $("#rows").replaceChildren(...list.slice(1).map((n) => { const li = document.createElement("li"); li.innerHTML = "<button><b></b><span></span></button>"; const b = li.firstChild; b.children[0].textContent = titleOf(n); b.children[1].textContent = when(n.updatedAt); b.onclick = () => open(n.id); return li; }));
     $("#counts").textContent = `${plural(S0.total, "note")}, ${plural(S0.bookCount, "notebook")}`;
   }
