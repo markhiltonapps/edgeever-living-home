@@ -48,13 +48,15 @@ h2{font-size:24px;font-weight:650;letter-spacing:-.02em;line-height:1.2}
 .quiet{color:var(--soft)}.problem{margin-top:0;position:relative;display:flex;gap:16px;align-items:center;justify-content:space-between;background:var(--panel);border-radius:22px;padding:18px 24px;margin-bottom:18px}.problem button{background:var(--raise)}
 .ago li:last-child button{border-bottom:0}.mem.solo{grid-template-columns:minmax(0,1fr)}.show{cursor:default}.show figcaption .open{display:block;text-align:left}.show figcaption .open:hover b{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}.show figcaption{padding-right:190px}
 @container home (max-width:640px){.place{justify-items:start}.place ul{justify-items:start}.motion{right:20px;bottom:54px}.wx .credit{margin-top:4px}.show figcaption{padding-right:28px}.wx{max-width:calc(100% - 50px)}}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}#all{display:none;min-height:44px;margin:-10px 0;padding:0 2px;color:var(--soft);font-size:16px;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:1023px){#all{display:block}}
 `;
 const ICONS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol><symbol id="note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h5"/></symbol><symbol id="book" viewBox="0 0 24 24"><path d="M6 3h13v18H6zM9 3v18M4 8h3M4 16h3"/></symbol><symbol id="tag" viewBox="0 0 24 24"><path d="M4 4h8l8 8-8 8-8-8zM8 8h.01"/></symbol><symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></symbol><symbol id="findi" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol><symbol id="prev" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol><symbol id="next" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol><symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol><symbol id="play" viewBox="0 0 24 24"><path d="M8 5.5l10 6.5-10 6.5z"/></symbol>
 <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></symbol><symbol id="moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 019.5 4.5a8 8 0 1010 10z"/></symbol><symbol id="cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 00.6-7.9A5.8 5.8 0 006.5 9.6 4.3 4.3 0 007 18z"/></symbol><symbol id="rain" viewBox="0 0 24 24"><path d="M7 14.5h10a3.6 3.6 0 00.5-7.1A5.4 5.4 0 007.2 7 3.8 3.8 0 007 14.5zM8.5 18l-1 2.5M12.5 18l-1 2.5M16.5 18l-1 2.5"/></symbol><symbol id="snow" viewBox="0 0 24 24"><path d="M7 14.5h10a3.6 3.6 0 00.5-7.1A5.4 5.4 0 007.2 7 3.8 3.8 0 007 14.5zM8 18.5h.01M12 20.5h.01M16 18.5h.01"/></symbol></svg>
 `;
 const HTML = `<div class="app"><div id="main" class="main"><section class="hero" id="hero" aria-label="Today"><canvas id="sky" aria-hidden="true"></canvas><div class="over"><div><h1 class="hi" id="hi"></h1><p class="clock" id="clock"></p><p class="date" id="date"></p><div class="acts"><button class="btn go" id="new"><svg class="i"><use href="#plus"/></svg>New note</button><button class="btn" id="rec"><svg class="i"><use href="#mic"/></svg><span>Record</span></button></div></div>
 <div class="wx"><div class="who" id="who" hidden><p><strong id="full"></strong><br><span id="counts"></span></p><b id="me" aria-hidden="true"></b></div><button class="link" id="addwx" hidden>Add your weather</button><div class="place" id="place" hidden><form><input id="where" aria-label="Your city" placeholder="Your city" autocomplete="off"><button class="btn go">Find</button></form><ul id="places" aria-live="polite"></ul></div><div id="wx" hidden><div class="now" id="now"><svg class="i" aria-hidden="true"><use id="wi" href="#sun"/></svg><span id="temp"></span></div><p><span id="cond"></span>, <button class="link" id="city" title="Change city"></button></p><ul class="hours" id="hours"></ul><p class="credit"><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather by Open-Meteo</a></p></div></div></div><button class="motion" id="mo" aria-label="Pause motion"><svg class="i"><use href="#pause"/></svg></button></section>
-<div class="body"><div class="today"><section class="p cont"><h2>Continue</h2><button class="lead" id="lead" hidden><h3></h3><p></p></button><p class="quiet" id="none" hidden>Loading your notes</p><ul class="rows" id="rows"></ul></section>
+<div class="body"><div class="today"><section class="p cont"><div class="top"><h2>Continue</h2><button id="all">All notes</button></div><button class="lead" id="lead" hidden><h3></h3><p></p></button><p class="quiet" id="none" hidden>Loading your notes</p><ul class="rows" id="rows"></ul></section>
 <section class="p tasks"><h2 id="tkh">Tasks</h2><div class="week" id="week"></div><div id="tl"></div><form class="add" id="tadd"><input id="tnew" aria-label="New task" placeholder="Add a task" autocomplete="off"><button>Add</button></form><button class="more" id="tmore" hidden></button></section>
 <section class="p jot"><h2 id="sp">Scratch pad</h2><textarea id="pad" aria-labelledby="sp" placeholder="Jot something down"></textarea><button id="keep">Save as a note</button></section></div>
 <div class="problem" id="problem" role="alert" style="margin-top:18px" hidden><p>Your notes didn't load. Check your connection.</p><button class="btn" id="retry">Try again</button></div>
@@ -286,7 +288,7 @@ function createWeather(ctx, data) {
 }
 
 /* ---------- the page ---------- */
-function mountHome(host, ctx, data, recorder, weather) {
+function mountHome(host, ctx, data, recorder, weather, toList) {
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `<style>${CSS}</style>${ICONS}${HTML}`;
   const $ = (s) => shadow.querySelector(s), app = $(".app"), RM = matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -426,6 +428,7 @@ $("#hero").onpointermove=e=>{if(!paused)pxT=.5-e.clientX/innerWidth};
   $("#tadd").onsubmit = (e) => { e.preventDefault(); const i = $("#tnew"), text = i.value.trim(); if (!text || busy) return; busy = true; i.value = ""; data.addTask(text).then(() => ticked.delete(text), (err) => { if (!i.value) i.value = text; tell(err); }).finally(() => { busy = false; if (!dead) tasks(); }); };
 
   /* new note, recording, scratch pad */
+  $("#all").onclick = toList;
   $("#new").onclick = guard(async () => { const b = $("#new"); if (b.disabled) return; b.disabled = true; try { await ctx.ui.openNote((await data.create("", "")).id); } finally { b.disabled = false; } });
   const rb = $("#rec"), mmss = (s) => `${s >= 3600 ? Math.floor(s / 3600) + ":" : ""}${String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`;
   const recUi = () => { const s = recorder.state; rb.classList.toggle("rec", s === "recording"); rb.disabled = s === "starting" || s === "saving"; rb.lastChild.textContent = s === "recording" ? `Stop, ${mmss(recorder.seconds())}` : s === "saving" ? "Saving" : "Record"; };
@@ -531,11 +534,12 @@ $("#hero").onpointermove=e=>{if(!paused)pxT=.5-e.clientX/innerWidth};
 export default {
   activate(ctx) {
     const data = createData(ctx), recorder = createRecorder(ctx, data), weather = createWeather(ctx, data);
-    let page = null, timer = 0, mounts = 0, closing = 0;
+    let page = null, timer = 0, mounts = 0, closing = 0, stopped = false;
+    const phone = () => !matchMedia("(min-width: 1024px)").matches;
     const end = () => { clearTimeout(closing); page?.close(); page?.host.remove(); page = null; };
     const show = () => ctx.ui.panels.open("home");
     const nav = ctx.ui.sidebar.registerItem({ id: "home", label: "Home", icon: "compass", onClick: show });
-    ctx.ui.panels.register({
+    const panel = {
       id: "home", title: "Home", purpose: "dashboard", presentation: "workspace",
       // EdgeEver unmounts and mounts the panel again whenever its own screen redraws. Keep one live
       // page and move it back in, so that typing, scrolling and recording carry on; close it only
@@ -548,7 +552,7 @@ export default {
           const host = document.createElement("div");
           host.style.cssText = "display:block;height:100%;min-height:0";
           container.append(host);
-          page = mountHome(host, ctx, data, recorder, weather);
+          page = mountHome(host, ctx, data, recorder, weather, toList);
           nav.update({ active: true });
         }
         return () => {
@@ -557,7 +561,15 @@ export default {
           closing = setTimeout(() => { end(); nav.update({ active: false }); }, 400);
         };
       },
-    });
+      // On a phone EdgeEver's back arrow would land on whichever note was open last; go to the list.
+      beforeClose() { if (!phone()) return true; toList(); return false; },
+    };
+    let unregister = ctx.ui.panels.register(panel);
+    // EdgeEver shows the note list when an open panel goes away, and has no other way to ask for it.
+    function toList() { unregister(); setTimeout(() => { if (!stopped) unregister = ctx.ui.panels.register(panel); }, 150); }
+    // The Home button in EdgeEver's phone bar opens the note list. Let it do that, then open this page.
+    const homeTap = (e) => { const b = e.target.closest?.("nav.fixed button"); if (b && b.querySelector("svg.lucide-house, svg.lucide-home")) show().catch((x) => ctx.ui.showNotice(message(x))); };
+    document.addEventListener("click", homeTap);
     ctx.commands.register({ id: "open-home", title: "Open Home", run: show });
     const changed = () => { data.S.stale = true; clearTimeout(timer); timer = setTimeout(() => page?.refresh(), 1500); };
     ["note.created", "note.updated", "note.deleted"].forEach((e) => ctx.events.on(e, changed));
@@ -571,6 +583,6 @@ export default {
       if (!early || (await ctx.settings.get("open_at_start")) === false) return;
       for (let i = 0; i < 20 && /^\/(index\.html|notes\/[^/]+)?$/.test(location.pathname); i++) { try { await show(); return; } catch { await new Promise((r) => setTimeout(r, 200)); } }
     })();
-    return () => { clearTimeout(timer); end(); if (recorder.state === "recording") recorder.stop(); };
+    return () => { stopped = true; document.removeEventListener("click", homeTap); clearTimeout(timer); end(); if (recorder.state === "recording") recorder.stop(); };
   },
 };
