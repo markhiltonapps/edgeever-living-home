@@ -77,9 +77,88 @@ const icon = (id) => `<svg class="i" aria-hidden="true"><use href="#${id}"/></sv
 const plural = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
 const message = (e) => (e instanceof Error ? e.message : String(e));
 
+/* ---------- shared settings: EdgeEver keeps an add-on's settings on one device, so Home keeps a copy in a note, which syncs ---------- */
+const DEFAULTS = {"your_name": "", "open_at_start": true, "hidden_notebooks": "Password, Medical, Tax, Bank, Credit", "memory_notebooks": "", "new_notes_notebook": "Inbox", "tasks_note": "Home tasks", "units": "fahrenheit"};
+const SETTINGS_TITLE = "Home settings", SETTINGS_INTRO = "Home keeps its settings in this note so they are the same on all your devices.";
+const isSettingsNote = (n) => oneLine(n.title) === SETTINGS_TITLE && oneLine(n.excerpt).startsWith(SETTINGS_INTRO.slice(0, 23)); // EdgeEver cuts excerpts to about 30 characters
+function createShared(ctx, data) {
+  const S = { onplace: null }, same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null), KEYS = ["city", ...Object.keys(DEFAULTS)];
+  const cityOf = (p) => (p && typeof p.name === "string" && Number.isFinite(p.lat) && Number.isFinite(p.lon) ? { name: p.name.slice(0, 100), region: String(p.region || "").slice(0, 200), lat: p.lat, lon: p.lon } : null);
+  const valid = (key, v) => (key === "city" ? !!cityOf(v) : key === "units" ? v === "fahrenheit" || v === "celsius" : typeof v === typeof DEFAULTS[key]);
+  const local = async (key) => (key === "city" ? cityOf(await ctx.storage.get("place")) : (await ctx.settings.get(key)) ?? DEFAULTS[key]);
+  const BLOCK = /```json\s*\n([\s\S]*?)\n```/;
+  const parse = (md) => { try { const v = JSON.parse(BLOCK.exec(md)[1]); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+  async function find() {
+    const hits = (await ctx.notes.query({ text: SETTINGS_TITLE, limit: 50 })).notes.filter(isSettingsNote);
+    // If two devices each made one, every device settles on the oldest.
+    hits.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const id = hits[0]?.id || (await ctx.storage.get("settings_note"));
+    if (!id) return null;
+    try {
+      const note = await ctx.notes.get(id);
+      if (note.id !== (await ctx.storage.get("settings_note"))) await ctx.storage.set("settings_note", note.id);
+      return note;
+    } catch (e) { if (!/not.?found|404/i.test(`${e?.code} ${message(e)}`)) throw e; return null; }
+  }
+  let made = false; // at most one new note each time Home runs, whatever a search returns
+  // Brings this device in line with the note. Returns what the note still needs, if anything.
+  async function pull() {
+    const note = await find(), remote = note ? parse(note.contentMarkdown) : {};
+    const before = await ctx.storage.get("synced"), base = { ...before }, send = {};
+    for (const key of KEYS) {
+      const mine = await local(key), theirs = key === "city" ? cityOf(remote.city) : remote[key];
+      if (!valid(key, theirs)) { if (!same(mine, DEFAULTS[key])) send[key] = mine; continue; }
+      if (same(mine, theirs)) { base[key] = theirs; continue; }
+      if (key in base && !same(mine, base[key]) && mine !== null) { send[key] = mine; continue; } // changed here since the last sync
+      let next = theirs;
+      // The first time a device joins, keep hiding whatever either one hides.
+      if (key === "hidden_notebooks" && !(key in base) && !same(mine, DEFAULTS[key])) { next = [...new Set([...theirs.split(","), ...mine.split(",")].map((w) => w.trim()).filter(Boolean))].join(", "); if (next !== theirs) send[key] = next; }
+      base[key] = theirs;
+      if (key === "city") { await ctx.storage.set("place", next); S.onplace?.(); } else await ctx.settings.set(key, next);
+    }
+    if (!same(before, base)) await ctx.storage.set("synced", base);
+    return Object.keys(send).length ? { note, remote, base, send } : null;
+  }
+  async function push({ note, remote, base, send }, again) {
+    const block = "```json\n" + JSON.stringify({ ...remote, ...send }, null, 2) + "\n```";
+    try {
+      if (!note) {
+        if (made) return;
+        made = true;
+        const fresh = await data.create(SETTINGS_TITLE, `${SETTINGS_INTRO} Change them on Home, or in the Living Home plugin's settings.\n\n${block}`);
+        await ctx.storage.set("settings_note", fresh.id);
+      } else {
+        const md = note.contentMarkdown, m = BLOCK.exec(md);
+        const edit = m ? { from: m.index, to: m.index + m[0].length, insert: block } : { from: md.length, to: md.length, insert: `\n\n${block}` };
+        await ctx.notes.editMarkdown(note.id, { expectedRevision: note.revision, expectedContentHash: note.contentHash, edits: [edit] });
+      }
+    } catch (e) {
+      if (e?.code !== "NOTE_CONFLICT" || again) throw e;
+      const next = await pull(); if (next) await push(next, true); return;
+    }
+    await ctx.storage.set("synced", { ...base, ...send });
+    // EdgeEver waits 30 seconds before it uploads an edit. Two devices editing in that time would leave a conflict, so ask it to upload now.
+    window.dispatchEvent(new CustomEvent("edgeever:sync-queue-changed"));
+  }
+  // One at a time. Resolves once this device is up to date; writing to the note carries on after that.
+  let chain = Promise.resolve();
+  const failed = (e) => { ctx.logger?.warn?.("Home settings could not sync", e); return null; };
+  // EdgeEver answers with this device's copy of a note and fetches the latest behind it, so before writing, give that a moment and read again.
+  const SETTLE = 2500;
+  const again = async () => { await new Promise((r) => setTimeout(r, SETTLE)); return pull(); };
+  // Offline, an edit could clash with one made elsewhere. The change stays on this device and goes out on a later sync.
+  const online = () => navigator.onLine !== false;
+  const write = async (p) => { if (p?.note && online()) p = await again(); if (p && online()) await push(p); };
+  S.sync = () => { const read = chain.then(pull).catch(failed); chain = read.then(write).catch(failed); return read; };
+  // Picks up a change made on another device while this window stayed open.
+  let looked = Date.now();
+  S.look = () => { if (document.visibilityState === "hidden" || Date.now() - looked < 5000) return; looked = Date.now(); chain = chain.then(pull).then(again).then((p) => p && online() && push(p)).catch(failed); };
+  return S;
+}
+
 /* ---------- data: everything Home reads from or writes to EdgeEver ---------- */
 function createData(ctx) {
-  const S = { books: [], notes: [], total: 0, loadedAt: 0, tasks: [], taskNote: null, memories: null, stale: true };
+  const S = { books: [], notes: [], total: 0, loadedAt: 0, tasks: [], taskNote: null, memories: null, stale: true, before: null };
   let hidden = [], running = null;
   const get = async (key, fallback) => { const v = await ctx.settings.get(key); return v === null || v === undefined || v === "" ? fallback : v; };
   const isHidden = (name) => hidden.some((w) => name.toLowerCase().includes(w));
@@ -89,6 +168,8 @@ function createData(ctx) {
     hidden = words(await ctx.settings.get("hidden_notebooks"));
     const cached = !S.loadedAt && await restore();
     if (cached) onFirst?.();
+    // Get the shared settings before showing more, so a new device never shows a notebook hidden on another one.
+    if (S.before) { await S.before(); hidden = words(await ctx.settings.get("hidden_notebooks")); }
     const { list, blocked } = await notebooks();
     const seen = new Map();
     let offset = 0, total = 0;
@@ -125,7 +206,7 @@ function createData(ctx) {
     return { list, blocked };
   }
   function apply(list, blocked, seen, total, complete) {
-    const visible = [...seen.values()].filter((n) => !blocked.has(n.notebookId) && !n.id.startsWith("memo_demo_")).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); // EdgeEver lists pinned notes first; its own sample notes are left out
+    const visible = [...seen.values()].filter((n) => !blocked.has(n.notebookId) && !n.id.startsWith("memo_demo_") && !isSettingsNote(n)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); // EdgeEver lists pinned notes first; its own sample notes and Home's settings note are left out
     const latest = new Map();
     visible.forEach((n) => { if (!latest.has(n.notebookId)) latest.set(n.notebookId, n.updatedAt); });
     S.bookCount = list.length; S.notes = visible; S.total = total; S.shown = true;
@@ -266,12 +347,12 @@ function createRecorder(ctx, data) {
 /* ---------- weather: Open-Meteo, no account needed ---------- */
 const SKY = (c) => (c <= 1 ? ["clear", 0] : c === 2 ? ["cloud", .3] : c <= 48 ? ["cloud", .75] : (c >= 71 && c <= 77) || c === 85 || c === 86 ? ["snow", 1] : ["rain", 1]);
 const SAY = { 0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Freezing fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle", 56: "Freezing drizzle", 57: "Freezing drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains", 80: "Showers", 81: "Showers", 82: "Heavy showers", 85: "Snow showers", 86: "Heavy snow showers", 95: "Thunderstorms", 96: "Thunderstorms, hail", 99: "Thunderstorms, hail" };
-function createWeather(ctx, data) {
+function createWeather(ctx, data, shared) {
   let cache = null;
   const json = async (url) => { const r = await ctx.network.fetch(url); if (!r.ok) throw new Error(`The weather service answered ${r.status}.`); return r.json(); };
   return {
     place: () => ctx.storage.get("place"),
-    async setPlace(p) { cache = null; if (p) await ctx.storage.set("place", p); else await ctx.storage.remove("place"); },
+    async setPlace(p) { cache = null; if (p) await ctx.storage.set("place", p); else await ctx.storage.remove("place"); shared.sync(); },
     async find(text) {
       const [city, ...rest] = text.split(",").map((s) => s.trim());
       if (!city) return [];
@@ -512,7 +593,7 @@ $("#hero").onpointermove=e=>{if(!paused)pxT=.5-e.clientX/innerWidth};
   const refresh = async () => { try { await data.load(paint); if (dead) return; $("#problem").hidden = true; paint(); if (!M.length) gallery().catch((e) => ctx.logger?.warn?.("Memories failed", e)); } catch (e) { ctx.logger?.error?.("Home could not load notes", e); if (!dead) $("#problem").hidden = false; } };
   $("#retry").onclick = refresh;
   const who = async () => { name = oneLine(await data.get("your_name", "")); if (dead) return; $("#who").hidden = !name; $("#me").textContent = name.split(" ").filter(Boolean).map((w) => w[0]).filter((_, i, a) => !i || i === a.length - 1).join("").toUpperCase(); $("#full").textContent = name; clock(); };
-  const settings = async (key) => { if (key === "your_name") await who(); if (key === "units") await showWeather(); if (/notebooks|tasks_note/.test(key)) { S0.memories = null; pics++; M.forEach((f) => f.remove()); M = []; await refresh(); } };
+  const settings = async (key) => { if (key === "place" && ($("#place").hidden || !$("#where").value)) await showWeather(); if (key === "your_name") await who(); if (key === "units") await showWeather(); if (/notebooks|tasks_note/.test(key)) { S0.memories = null; pics++; M.forEach((f) => f.remove()); M = []; await refresh(); } };
 
   size(); sunrise = 6.5; const start = sceneHour(hourOf(new Date())); want = start; hour = RM ? start : (start + 22.4) % 24;
   tint(); clock(); week(); recUi(); mui(); setPaused(paused); who().catch(tell); showWeather().catch(tell); if (S0.shown) paint(); else $("#none").hidden = false; refresh();
@@ -536,8 +617,8 @@ $("#hero").onpointermove=e=>{if(!paused)pxT=.5-e.clientX/innerWidth};
 
 export default {
   activate(ctx) {
-    const data = createData(ctx), recorder = createRecorder(ctx, data), weather = createWeather(ctx, data);
-    let page = null, timer = 0, mounts = 0, closing = 0, stopped = false;
+    const data = createData(ctx), shared = createShared(ctx, data), recorder = createRecorder(ctx, data), weather = createWeather(ctx, data, shared);
+    let page = null, timer = 0, setTimer = 0, mounts = 0, closing = 0, stopped = false;
     const phone = () => !matchMedia("(min-width: 1024px)").matches;
     const end = () => { clearTimeout(closing); page?.close(); page?.host.remove(); page = null; };
     const show = () => ctx.ui.panels.open("home");
@@ -574,10 +655,15 @@ export default {
     const homeTap = (e) => { const b = e.target.closest?.("nav.fixed button"); if (b && b.querySelector("svg.lucide-house, svg.lucide-home")) show().catch((x) => ctx.ui.showNotice(message(x))); };
     document.addEventListener("click", homeTap);
     ctx.commands.register({ id: "open-home", title: "Open Home", run: show });
-    const changed = () => { data.S.stale = true; clearTimeout(timer); timer = setTimeout(() => page?.refresh(), 1500); };
+    const changed = () => { data.S.stale = true; clearTimeout(timer); timer = setTimeout(() => (page ? page.refresh() : shared.sync()), 1500); };
     ["note.created", "note.updated", "note.deleted"].forEach((e) => ctx.events.on(e, changed));
     ctx.events.on("workspace.synced", (e) => { if (e.bootstrapped || e.changed) changed(); });
-    ctx.events.on("settings.changed", ({ key }) => page?.settings(key)?.catch((e) => ctx.ui.showNotice(message(e))));
+    const applied = (key) => page?.settings(key)?.catch((e) => ctx.ui.showNotice(message(e)));
+    ctx.events.on("settings.changed", ({ key }) => { applied(key); clearTimeout(setTimer); setTimer = setTimeout(shared.sync, 800); });
+    document.addEventListener("visibilitychange", shared.look); window.addEventListener("focus", shared.look); window.addEventListener("online", shared.sync);
+    const looking = setInterval(shared.look, 15 * 60000);
+    data.S.before = shared.sync; shared.onplace = () => applied("place");
+    shared.sync();
     // Open Home at startup, but never over a note, a settings page or a shared link.
     // EdgeEver swaps "/" for the latest note while it loads, so go by the address that was opened.
     const opened = new URL(performance.getEntriesByType("navigation")[0]?.name || location.href).pathname;
@@ -586,6 +672,6 @@ export default {
       if (!early || (await ctx.settings.get("open_at_start")) === false) return;
       for (let i = 0; i < 20 && /^\/(index\.html|notes\/[^/]+)?$/.test(location.pathname); i++) { try { await show(); return; } catch { await new Promise((r) => setTimeout(r, 200)); } }
     })();
-    return () => { stopped = true; document.removeEventListener("click", homeTap); clearTimeout(timer); end(); if (recorder.state === "recording") recorder.stop(); };
+    return () => { stopped = true; document.removeEventListener("click", homeTap); clearTimeout(timer); clearTimeout(setTimer); clearInterval(looking); document.removeEventListener("visibilitychange", shared.look); window.removeEventListener("focus", shared.look); window.removeEventListener("online", shared.sync); shared.onplace = null; end(); if (recorder.state === "recording") recorder.stop(); };
   },
 };
